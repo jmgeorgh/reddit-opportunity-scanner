@@ -42,6 +42,8 @@ class CandidatePainPoint(BaseModel):
     wtp_quote: str = ""
     corroborating_authors: list[str] = Field(default_factory=list)
     tools_mentioned: list[str] = Field(default_factory=list)
+    # False for title-only posts; clusters prefer labels from posts with a body.
+    has_body: bool = True
 
 
 class SolutionAngle(BaseModel):

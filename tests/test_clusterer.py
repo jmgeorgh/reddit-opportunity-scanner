@@ -19,6 +19,7 @@ def _candidate(post_id: str, text: str, intensity: int = 3, **extra) -> Candidat
         created_utc=extra.get("created_utc", 10 * WEEK),
         wtp_level=extra.get("wtp_level", 0),
         corroborating_authors=extra.get("corroborating", []),
+        has_body=extra.get("has_body", True),
     )
 
 
@@ -208,3 +209,19 @@ def test_clusters_a_few_thousand_candidates_quickly():
 
     assert time.monotonic() - start < 5
     assert 250 <= len(clusters) <= 350
+
+
+def test_label_prefers_members_whose_post_has_a_body():
+    vectors = {"expense central": [1.0, 0.0], "expense left": [0.8, 0.6], "expense right": [0.8, -0.6]}
+
+    candidates = [
+        _candidate("p1", "expense central", has_body=False),
+        _candidate("p2", "expense left"),
+        _candidate("p3", "expense right"),
+    ]
+
+    [cluster] = cluster_pain_points(
+        candidates, embed_fn=lambda texts: [vectors[t] for t in texts], similarity_threshold=0.5
+    )
+
+    assert cluster.problem_statement == "long statement about expense left"

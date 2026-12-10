@@ -26,7 +26,8 @@ EXTRACTION_SYSTEM_PROMPT = (
     "product could solve. Comments are numbered [cN]. Respond with ONLY a JSON object with "
     "these keys:\n"
     '"is_pain_point" (bool): the post describes a real problem someone has.\n'
-    '"problem_statement" (string): 1-2 sentences describing the problem.\n'
+    '"problem_statement" (string): 1-2 sentences describing the problem. Do not mention '
+    'what text was or was not provided.\n'
     '"canonical_problem" (string): at most 12 words, "<who>: <problem>", generic, with no '
     'names, tools, or numbers (e.g. "HVAC company owner: scheduling technicians across jobs").\n'
     '"author_role" (string): "sufferer" (has the problem), "advice_seeker" (asks how to handle '
@@ -109,6 +110,7 @@ def _to_candidate(post: RedditPost, result: dict) -> CandidatePainPoint:
         wtp_quote=str(result.get("wtp_quote") or ""),
         corroborating_authors=corroborating,
         tools_mentioned=[str(t) for t in result.get("tools_mentioned") or []],
+        has_body=bool(post.body.strip()),
     )
 
 

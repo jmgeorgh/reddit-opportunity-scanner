@@ -62,7 +62,10 @@ def _build_cluster(
     cluster_num: int, members: list[CandidatePainPoint], vectors: np.ndarray
 ) -> OpportunityCluster:
     centroid = _normalize_rows(vectors.sum(axis=0, keepdims=True))[0]
-    label_index = int(np.argmax(vectors @ centroid))
+    similarity = vectors @ centroid
+    # Title-only posts make poor labels (their statements are guesses from a headline).
+    with_body = [i for i, m in enumerate(members) if m.has_body]
+    label_index = max(with_body, key=lambda i: similarity[i]) if with_body else int(np.argmax(similarity))
     timestamps = [m.created_utc for m in members if m.created_utc]
     return OpportunityCluster(
         cluster_id=f"cluster-{cluster_num}",
