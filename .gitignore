@@ -46,3 +46,6 @@ htmlcov/
 
 # Reports
 reports/*.md
+
+# Local scan cache
+data/
