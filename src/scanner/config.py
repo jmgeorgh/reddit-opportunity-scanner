@@ -11,20 +11,12 @@ class MissingCredentialError(RuntimeError):
 @dataclass
 class ScanConfig:
     subreddits: list[str]
-    search_terms: list[str]
-    limit: int
-    reddit_client_id: str
-    reddit_client_secret: str
-    reddit_user_agent: str
     anthropic_api_key: str
     voyage_api_key: str
 
     @classmethod
-    def from_env(cls, subreddits: list[str], search_terms: list[str], limit: int) -> "ScanConfig":
+    def from_env(cls, subreddits: list[str]) -> "ScanConfig":
         required = {
-            "REDDIT_CLIENT_ID": "reddit_client_id",
-            "REDDIT_CLIENT_SECRET": "reddit_client_secret",
-            "REDDIT_USER_AGENT": "reddit_user_agent",
             "ANTHROPIC_API_KEY": "anthropic_api_key",
             "VOYAGE_API_KEY": "voyage_api_key",
         }
@@ -43,7 +35,5 @@ class ScanConfig:
             )
         return cls(
             subreddits=subreddits,
-            search_terms=search_terms,
-            limit=limit,
             **values,
         )

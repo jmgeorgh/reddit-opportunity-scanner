@@ -4,13 +4,13 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    { name = "Jeremy", email = "jeremy@arvofin.com" }
+    { name = "Jeremy", email = "jeremy.georghiou@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=0.117.0",
     "beautifulsoup4>=4.15.0",
-    "praw>=8.0.2",
+    "numpy>=2.5.1",
     "pydantic>=2.13.4",
     "requests>=2.34.2",
     "voyageai>=0.5.0",
