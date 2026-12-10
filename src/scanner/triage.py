@@ -37,36 +37,31 @@ TRIAGE_SYSTEM_PROMPT = (
     "questions with no specific workflow; one-off situations (a single difficult customer, "
     "a single job gone wrong); hiring, firing, legal, tax, or financing questions; rants "
     "with no concrete problem. When unsure, leave the post out. Respond with ONLY a JSON "
-    'object: {"problem_ids": [string, ...]} listing the ids of the posts that qualify.'
+    'object: {"problem_ids": [int, ...]} listing the [numbers] of the posts that qualify.'
 )
 
 
-def _format_post(post: RedditPost) -> str:
+def _format_post(index: int, post: RedditPost) -> str:
+    # Short numbers, not Reddit ids: the model was seen mangling ids (dropping a leading "1").
     body = " ".join(post.body.split())[:BODY_PREVIEW_CHARS]
     title = " ".join(post.title.split())
-    return f"id: {post.id} | r/{post.subreddit} | {title} | {body}"
+    return f"[{index}] r/{post.subreddit} | {title} | {body}"
 
 
-def _normalise_id(raw) -> str:
-    text = str(raw).strip()
-    for prefix in ("id:", "t3_"):
-        if text.lower().startswith(prefix):
-            text = text[len(prefix) :].strip()
-    return text
+def _parse_problem_ids(result, batch: list[RedditPost]) -> set[str]:
+    """Post ids for the numbers the model chose; raises ValueError when the answer can't be trusted.
 
-
-def _parse_problem_ids(result, batch_ids: set[str]) -> set[str]:
-    """Problem ids from the model's answer; raises ValueError when the answer can't be trusted.
-
-    A missing key or ids that aren't in the batch mean the model lost track, and saving
+    A missing key or numbers outside the batch mean the model lost track, and saving
     the batch would cache every post as "not a problem" for good.
     """
     if not isinstance(result, dict) or not isinstance(result.get("problem_ids"), list):
         raise ValueError(f"unexpected triage response shape: {str(result)[:200]}")
-    ids = {_normalise_id(raw) for raw in result["problem_ids"]}
-    unknown = ids - batch_ids
-    if unknown:
-        raise ValueError(f"triage returned ids not in the batch: {sorted(unknown)[:5]}")
+    ids: set[str] = set()
+    for raw in result["problem_ids"]:
+        text = str(raw).strip().strip("[]#").strip()
+        if not text.isdigit() or int(text) >= len(batch):
+            raise ValueError(f"triage returned a number not in the batch: {raw!r}")
+        ids.add(batch[int(text)].id)
     return ids
 
 
@@ -88,10 +83,10 @@ def triage_posts(
                 llm_client,
                 model=model,
                 system_prompt=TRIAGE_SYSTEM_PROMPT,
-                user_content="\n".join(_format_post(p) for p in batch),
+                user_content="\n".join(_format_post(i, p) for i, p in enumerate(batch)),
                 effort="low",
             )
-            return _parse_problem_ids(result, {p.id for p in batch})
+            return _parse_problem_ids(result, batch)
         except (LLMCallError, ValueError) as exc:
             logger.warning("Triage batch of %d posts failed: %s", len(batch), exc)
             return None

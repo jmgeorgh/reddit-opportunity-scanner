@@ -46,8 +46,8 @@ class _Archive:
         return [{"kind": "t1", "data": {"author": f"fan_{post_id}", "body": "same here", "replies": ""}}]
 
 
-def _post(id, sub_day, author):
-    return {"id": id, "author": author, "title": "Scheduling techs is chaos", "selftext": "help",
+def _post(id, sub_day, author, title="Scheduling techs is chaos"):
+    return {"id": id, "author": author, "title": title, "selftext": "help",
             "score": 5, "num_comments": 4, "created_utc": NOW - sub_day * DAY}
 
 
@@ -55,8 +55,8 @@ def _route(kwargs):
     system = kwargs["system"]
     content = kwargs["messages"][0]["content"]
     if system == TRIAGE_SYSTEM_PROMPT:
-        ids = [line.split(" | ")[0].removeprefix("id: ") for line in content.splitlines()]
-        return json.dumps({"problem_ids": [i for i in ids if not i.startswith("noise")]})
+        lines = content.splitlines()
+        return json.dumps({"problem_ids": [i for i, line in enumerate(lines) if "noise" not in line]})
     if system == EXTRACTION_SYSTEM_PROMPT:
         return json.dumps({
             "is_pain_point": True, "problem_statement": "Owners struggle to schedule technicians",
@@ -80,7 +80,7 @@ def _route(kwargs):
 
 def test_run_pipeline_end_to_end_with_fakes(tmp_path):
     archive = _Archive({
-        "hvac": [_post(f"h{i}", 3 + 7 * i, f"owner{i}") for i in range(3)] + [_post("noise1", 2, "x")],
+        "hvac": [_post(f"h{i}", 3 + 7 * i, f"owner{i}") for i in range(3)] + [_post("noise1", 2, "x", title="noise: my new truck")],
         "plumbing": [_post("p0", 5, "plumber0")],
     })
     store = Store(tmp_path / "s.db")

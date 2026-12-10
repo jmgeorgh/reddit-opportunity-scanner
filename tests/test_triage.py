@@ -20,7 +20,7 @@ def _seed(store: Store, ids: list[str]) -> None:
 def test_triage_saves_verdicts_for_every_post_in_batch(tmp_path):
     store = Store(tmp_path / "s.db")
     _seed(store, ["a", "b", "c"])
-    client = make_fake_anthropic_client([json.dumps({"problem_ids": ["a", "c"]})])
+    client = make_fake_anthropic_client([json.dumps({"problem_ids": [0, 2]})])
     stats = RunStats()
 
     triage_posts(client, "m", store, store.untriaged(["saas"], 0), stats, batch_size=10, workers=1)
@@ -69,10 +69,10 @@ def test_malformed_triage_response_fails_the_batch_instead_of_saving_negatives(t
     assert stats.triage_batches_failed == 1
 
 
-def test_triage_normalises_prefixed_ids_and_rejects_unknown_ones(tmp_path):
+def test_triage_accepts_numbered_answers_and_rejects_out_of_range_ones(tmp_path):
     store = Store(tmp_path / "s.db")
     _seed(store, ["a", "b"])
-    client = make_fake_anthropic_client([json.dumps({"problem_ids": ["t3_a", "id: b"]})])
+    client = make_fake_anthropic_client([json.dumps({"problem_ids": ["0", "#1"]})])
     stats = RunStats()
 
     triage_posts(client, "m", store, store.untriaged(["saas"], 0), stats, batch_size=10, workers=1)
@@ -81,7 +81,7 @@ def test_triage_normalises_prefixed_ids_and_rejects_unknown_ones(tmp_path):
 
     store2 = Store(tmp_path / "s2.db")
     _seed(store2, ["a", "b"])
-    client = make_fake_anthropic_client([json.dumps({"problem_ids": ["zzz"]})])
+    client = make_fake_anthropic_client([json.dumps({"problem_ids": [7]})])
     triage_posts(client, "m", store2, store2.untriaged(["saas"], 0), stats, batch_size=10, workers=1)
     assert len(store2.untriaged(["saas"], 0)) == 2  # unknown ids: the model lost track, retry later
 
@@ -91,7 +91,7 @@ def test_triage_records_prompt_version(tmp_path):
 
     store = Store(tmp_path / "s.db")
     _seed(store, ["a"])
-    client = make_fake_anthropic_client([json.dumps({"problem_ids": ["a"]})])
+    client = make_fake_anthropic_client([json.dumps({"problem_ids": [0]})])
 
     triage_posts(client, "m", store, store.untriaged(["saas"], 0, version=TRIAGE_PROMPT_VERSION),
                  RunStats(), workers=1)
@@ -100,3 +100,15 @@ def test_triage_records_prompt_version(tmp_path):
     assert store.untriaged(["saas"], 0, version="some-later-version") == [
         p for p in store.posts_in_window(["saas"], 0)
     ]
+
+
+def test_triage_shows_numbers_not_reddit_ids(tmp_path):
+    store = Store(tmp_path / "s.db")
+    _seed(store, ["1yb6mtq"])
+    client = make_fake_anthropic_client([json.dumps({"problem_ids": []})])
+
+    triage_posts(client, "m", store, store.untriaged(["saas"], 0), RunStats(), workers=1)
+
+    content = client.last_kwargs["messages"][0]["content"]
+    assert content.startswith("[0] r/saas | ")
+    assert "id: 1yb6mtq" not in content
