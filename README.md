@@ -50,12 +50,12 @@ about 36 hours old, and comment threads are re-read once a post is two days old.
 ```bash
 set -a && source .env && set +a
 uv run python -m scanner.cli                      # default subreddits, last 30 days
-uv run python -m scanner.cli --subreddits HVAC,Plumbing --days 60
+uv run python -m scanner.cli --subreddits HVAC,CleaningBusiness --days 60
 ```
 
 The report is written to `reports/scan-YYYY-MM-DD.md`. Useful flags: `--days`,
 `--max-extract`, `--workers`, `--strong-people`, `--emerging-people`, `--similarity`,
 `--db`, `--output`.
 
-The first run over the default 19 subreddits is the slow one: it lists every post in the
+The first run over the default 20 subreddits is the slow one: it lists every post in the
 window and triages all of them. Later runs only process what is new.

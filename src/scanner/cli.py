@@ -33,10 +33,12 @@ JUDGMENT_MODEL = "claude-sonnet-5-5"
 DEFAULT_SUBREDDITS = [
     # General small business
     "smallbusiness", "Entrepreneur", "sweatystartup", "EntrepreneurRideAlong",
+    "restaurantowners", "PropertyManagement",
     # Medical, dental and wellness practices
     "dentistry", "physicaltherapy", "Chiropractic", "optometry", "Esthetics", "therapists",
-    # Trades and home services
-    "HVAC", "Plumbing", "electricians", "Construction", "lawncare", "Roofing",
+    # Trades and home services (owner-run subs; r/Plumbing, r/lawncare and r/Roofing were
+    # dropped because almost all of their posts come from homeowners)
+    "HVAC", "electricians", "Construction", "CleaningBusiness", "pressurewashing",
     # IT, MSP and SaaS
     "msp", "sysadmin", "SaaS",
 ]
