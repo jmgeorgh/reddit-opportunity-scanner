@@ -51,7 +51,7 @@ def test_first_sweep_pages_back_to_since_and_records_coverage(tmp_path):
     store = Store(tmp_path / "s.db")
     archive = _FakeArchive([_raw(f"p{i}", 1000 + i) for i in range(5)])
 
-    result = sweep_subreddit(archive, store, "saas", since_utc=900, now_utc=2000, page_size=2)
+    result = sweep_subreddit(archive, store, "saas", since_utc=900, until_utc=2000, page_size=2)
 
     assert result.new_posts == 5
     assert result.posts_in_window == 5
@@ -63,10 +63,10 @@ def test_first_sweep_pages_back_to_since_and_records_coverage(tmp_path):
 def test_second_sweep_only_fetches_newer_posts(tmp_path):
     store = Store(tmp_path / "s.db")
     posts = [_raw(f"p{i}", 100_000 + i) for i in range(3)]
-    sweep_subreddit(_FakeArchive(posts), store, "saas", since_utc=90_000, now_utc=200_000)
+    sweep_subreddit(_FakeArchive(posts), store, "saas", since_utc=90_000, until_utc=200_000)
 
     archive = _FakeArchive(posts + [_raw("fresh", 250_000)])
-    result = sweep_subreddit(archive, store, "saas", since_utc=90_000, now_utc=300_000)
+    result = sweep_subreddit(archive, store, "saas", since_utc=90_000, until_utc=300_000)
 
     assert result.new_posts == 1
     assert result.posts_in_window == 4
@@ -76,10 +76,10 @@ def test_second_sweep_only_fetches_newer_posts(tmp_path):
 
 def test_wider_window_backfills_older_posts(tmp_path):
     store = Store(tmp_path / "s.db")
-    sweep_subreddit(_FakeArchive([_raw("a", 1500)]), store, "saas", since_utc=1000, now_utc=2000)
+    sweep_subreddit(_FakeArchive([_raw("a", 1500)]), store, "saas", since_utc=1000, until_utc=2000)
 
     archive = _FakeArchive([_raw("a", 1500), _raw("older", 600)])
-    result = sweep_subreddit(archive, store, "saas", since_utc=500, now_utc=2000)
+    result = sweep_subreddit(archive, store, "saas", since_utc=500, until_utc=2000)
 
     assert result.new_posts == 1
     assert store.coverage("saas") == (500, 2000)
@@ -89,7 +89,7 @@ def test_failed_sweep_keeps_posts_but_not_coverage(tmp_path):
     store = Store(tmp_path / "s.db")
     archive = _FakeArchive([_raw(f"p{i}", 1000 + i) for i in range(5)], fail_after_calls=1)
 
-    result = sweep_subreddit(archive, store, "saas", since_utc=900, now_utc=2000, page_size=2)
+    result = sweep_subreddit(archive, store, "saas", since_utc=900, until_utc=2000, page_size=2)
 
     assert "Timeout" in result.error
     assert result.new_posts == 2
@@ -100,7 +100,7 @@ def test_page_cap_counts_as_incomplete(tmp_path):
     archive = _FakeArchive([_raw(f"p{i}", 1000 + i) for i in range(10)])
 
     result = sweep_subreddit(
-        archive, store, "saas", since_utc=900, now_utc=2000, page_size=2, max_pages=2
+        archive, store, "saas", since_utc=900, until_utc=2000, page_size=2, max_pages=2
     )
 
     assert "page cap" in result.error
@@ -245,10 +245,10 @@ def test_client_raises_on_api_error_without_retry():
 def test_narrower_window_after_gap_still_sweeps_from_old_high_water_mark(tmp_path):
     store = Store(tmp_path / "s.db")
     day = 86400
-    sweep_subreddit(_FakeArchive([]), store, "saas", since_utc=0, now_utc=10 * day)
+    sweep_subreddit(_FakeArchive([]), store, "saas", since_utc=0, until_utc=10 * day)
 
     archive = _FakeArchive([_raw("gap", 12 * day), _raw("recent", 19 * day)])
-    sweep_subreddit(archive, store, "saas", since_utc=15 * day, now_utc=20 * day)
+    sweep_subreddit(archive, store, "saas", since_utc=15 * day, until_utc=20 * day)
 
     assert archive.calls[0]["after"] < 10 * day  # does not jump to since
     assert {p.id for p in store.posts_in_window(["saas"], 0)} == {"gap", "recent"}
@@ -259,7 +259,7 @@ def test_first_sweep_failure_records_the_contiguous_part(tmp_path):
     store = Store(tmp_path / "s.db")
     archive = _FakeArchive([_raw(f"p{i}", 1000 + i) for i in range(5)], fail_after_calls=1)
 
-    sweep_subreddit(archive, store, "saas", since_utc=900, now_utc=2000, page_size=2)
+    sweep_subreddit(archive, store, "saas", since_utc=900, until_utc=2000, page_size=2)
 
     low, high = store.coverage("saas")
     assert high == 2000 and 1003 <= low <= 1004  # newest page landed; older part retried next run
@@ -308,3 +308,27 @@ def test_client_retries_connection_errors():
     client = ArcticShiftClient(session=session, sleep=lambda _: None, min_interval=0)
 
     assert client.list_posts("saas", after=0, before=10, limit=10) == []
+
+
+def test_window_ending_before_coverage_does_not_sweep_newer_or_shrink_coverage(tmp_path):
+    store = Store(tmp_path / "s.db")
+    day = 86400
+    sweep_subreddit(_FakeArchive([]), store, "saas", since_utc=10 * day, until_utc=20 * day)
+
+    archive = _FakeArchive([_raw("older", 7 * day)])
+    result = sweep_subreddit(archive, store, "saas", since_utc=5 * day, until_utc=12 * day)
+
+    assert all(call["before"] <= 10 * day + 6 * 3600 for call in archive.calls)  # only backfill
+    assert store.coverage("saas") == (5 * day, 20 * day)
+    assert result.posts_in_window == 1
+
+
+def test_window_inside_coverage_makes_no_archive_calls(tmp_path):
+    store = Store(tmp_path / "s.db")
+    day = 86400
+    sweep_subreddit(_FakeArchive([]), store, "saas", since_utc=0, until_utc=20 * day)
+
+    archive = _FakeArchive([])
+    sweep_subreddit(archive, store, "saas", since_utc=5 * day, until_utc=10 * day)
+
+    assert archive.calls == []

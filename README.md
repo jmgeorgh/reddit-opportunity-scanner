@@ -51,9 +51,14 @@ about 36 hours old, and comment threads are re-read once a post is two days old.
 set -a && source .env && set +a
 uv run python -m scanner.cli                      # default subreddits, last 30 days
 uv run python -m scanner.cli --subreddits HVAC,CleaningBusiness --days 60
+uv run python -m scanner.cli --since 2026-10-01 --until 2026-11-15   # a fixed date range
 ```
 
-The report is written to `reports/scan-YYYY-MM-DD.md`. Useful flags: `--days`,
+`--since` and `--until` are inclusive UTC dates. With only `--until`, the window is the
+`--days` before it. A range outside what has already been swept also sweeps the gap
+between them, because coverage is kept as one contiguous range per subreddit.
+
+The report is written to `reports/scan-YYYY-MM-DD.md`. Useful flags: `--days`, `--since`, `--until`,
 `--max-extract`, `--workers`, `--strong-people`, `--emerging-people`, `--similarity`,
 `--db`, `--output`.
 

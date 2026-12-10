@@ -50,6 +50,26 @@ def _parse_csv(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def _parse_date(value: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"expected a date like 2026-11-01, got {value!r}") from exc
+
+
+def _day_start_utc(day: dt.date) -> int:
+    return int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC).timestamp())
+
+
+def window_bounds(
+    since: dt.date | None, until: dt.date | None
+) -> tuple[int | None, int | None]:
+    """Turn inclusive --since/--until dates into UTC timestamps (until = end of that day)."""
+    since_utc = _day_start_utc(since) if since else None
+    until_utc = _day_start_utc(until) + 86400 - 1 if until else None
+    return since_utc, until_utc
+
+
 def _say(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
@@ -68,22 +88,34 @@ def run_pipeline(
     now_utc: int,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     search_pause: float = 0.0,
+    since_utc: int | None = None,
+    until_utc: int | None = None,
 ) -> tuple[str, RunStats, list[Recommendation]]:
-    since_utc = now_utc - days * 86400
-    stats = RunStats(window_days=days, since_utc=since_utc)
+    """Scan [since, until]. Without since, the window is the `days` before until; without
+    until, it ends now. now_utc stays the real clock for deciding which threads have settled."""
+    window_end = min(until_utc, now_utc) if until_utc is not None else now_utc
+    window_start = since_utc if since_utc is not None else window_end - days * 86400
+    if window_start >= window_end:
+        raise ValueError("the scan window is empty: since must be before until and before now")
+    stats = RunStats(
+        window_days=round((window_end - window_start) / 86400),
+        since_utc=window_start,
+        until_utc=window_end if until_utc is not None else 0,
+    )
+    since_utc, until = window_start, window_end
 
     for subreddit in subreddits:
         _say(f"Sweeping r/{subreddit}…")
         stats.subreddits[subreddit] = sweep_subreddit(
-            archive_client, store, subreddit, since_utc=since_utc, now_utc=now_utc
+            archive_client, store, subreddit, since_utc=since_utc, until_utc=until
         )
 
-    untriaged = store.untriaged(subreddits, since_utc, TRIAGE_PROMPT_VERSION)
+    untriaged = store.untriaged(subreddits, since_utc, TRIAGE_PROMPT_VERSION, until)
     _say(f"Triaging {len(untriaged):,} posts…")
     triage_posts(llm_client, EXTRACTION_MODEL, store, untriaged, stats, workers=workers)
-    stats.untriaged_remaining = len(store.untriaged(subreddits, since_utc, TRIAGE_PROMPT_VERSION))
+    stats.untriaged_remaining = len(store.untriaged(subreddits, since_utc, TRIAGE_PROMPT_VERSION, until))
 
-    problem_posts = store.problem_posts(subreddits, since_utc, TRIAGE_PROMPT_VERSION)
+    problem_posts = store.problem_posts(subreddits, since_utc, TRIAGE_PROMPT_VERSION, until)
     stats.problem_posts = len(problem_posts)
     settled_before = now_utc - COMMENTS_SETTLE_SECONDS
     needs_comments = sorted(
@@ -105,7 +137,7 @@ def run_pipeline(
         llm_client,
         EXTRACTION_MODEL,
         store,
-        store.problem_posts(subreddits, since_utc, TRIAGE_PROMPT_VERSION),
+        store.problem_posts(subreddits, since_utc, TRIAGE_PROMPT_VERSION, until),
         stats,
         max_new=max_extract,
         workers=workers,
@@ -144,7 +176,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=",".join(DEFAULT_SUBREDDITS),
         help="Comma-separated subreddit names (default: general, medical, trades and IT lists)",
     )
-    parser.add_argument("--days", type=int, default=30, help="How many days back to scan")
+    parser.add_argument(
+        "--days", type=int, default=30,
+        help="Window length in days, ending at --until (or now); ignored when --since is given",
+    )
+    parser.add_argument(
+        "--since", type=_parse_date, help="First day to scan, YYYY-MM-DD (UTC, inclusive)"
+    )
+    parser.add_argument(
+        "--until", type=_parse_date, help="Last day to scan, YYYY-MM-DD (UTC, inclusive)"
+    )
     parser.add_argument("--db", default="data/scanner.db", help="Local cache shared across runs")
     parser.add_argument("--output", default=f"reports/scan-{today}.md", help="Report path")
     parser.add_argument(
@@ -162,7 +203,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.since and args.until and args.since > args.until:
+        parser.error("--since must not be after --until")
+    if args.since and args.since > dt.datetime.now(dt.UTC).date():
+        parser.error("--since is in the future")
+    since_utc, until_utc = window_bounds(args.since, args.until)
     subreddits = _parse_csv(args.subreddits)
     config = ScanConfig.from_env(subreddits=subreddits)
     llm_client = anthropic.Anthropic(api_key=config.anthropic_api_key)
@@ -185,6 +232,8 @@ def main() -> None:
             now_utc=int(time.time()) - ARCHIVE_LAG_SECONDS,
             similarity_threshold=args.similarity,
             search_pause=1.0,
+            since_utc=since_utc,
+            until_utc=until_utc,
         )
     finally:
         store.close()

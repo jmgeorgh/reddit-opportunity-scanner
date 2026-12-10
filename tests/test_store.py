@@ -123,3 +123,15 @@ def test_existing_database_without_version_column_is_migrated(tmp_path):
     store.upsert_posts("saas", [_raw("pos", 100)])
 
     assert [p.id for p in store.untriaged(["saas"], 0, version="v2")] == ["pos"]
+
+
+def test_until_bounds_every_window_query(tmp_path):
+    store = Store(tmp_path / "s.db")
+    store.upsert_posts("saas", [_raw("a", 100), _raw("b", 200), _raw("c", 300)])
+    store.save_triage({"a": True, "b": True}, model="m", version="v2")
+
+    assert [p.id for p in store.posts_in_window(["saas"], 0, until_utc=200)] == ["b", "a"]
+    assert store.count_in_window("saas", 150, until_utc=250) == 1
+    assert [p.id for p in store.problem_posts(["saas"], 0, "v2", until_utc=150)] == ["a"]
+    assert [p.id for p in store.untriaged(["saas"], 0, "v2", until_utc=250)] == []
+    assert [p.id for p in store.untriaged(["saas"], 0, "v2")] == ["c"]
