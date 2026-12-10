@@ -1,8 +1,9 @@
 [project]
 name = "scanner"
 version = "0.1.0"
-description = "Add your description here"
+description = "Scan Reddit for recurring small-business pain points and rank them by evidence"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "Jeremy", email = "jeremy.georghiou@gmail.com" }
 ]
