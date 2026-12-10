@@ -96,6 +96,8 @@ class RunStats(BaseModel):
 
     window_days: int = 0
     since_utc: int = 0
+    # 0 means the window runs up to the time of the run.
+    until_utc: int = 0
     subreddits: dict[str, SubredditCoverage] = Field(default_factory=dict)
     posts_triaged_now: int = 0
     triage_batches_failed: int = 0

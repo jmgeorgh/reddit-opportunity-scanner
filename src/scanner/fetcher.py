@@ -134,31 +134,36 @@ def sweep_subreddit(
     store: Store,
     subreddit: str,
     since_utc: int,
-    now_utc: int,
+    until_utc: int,
     page_size: int = 100,
     max_pages: int = 300,
 ) -> SubredditCoverage:
-    """Store every post in [since_utc, now_utc] not already swept; never raises."""
+    """Store every post in [since_utc, until_utc] not already swept; never raises.
+
+    Coverage is one contiguous range per subreddit, so a request outside it sweeps the gap
+    too: a gap must never be marked as swept. A window ending before the covered range
+    does not shrink it.
+    """
     result = SubredditCoverage()
     covered = store.coverage(subreddit)
 
     if covered is None:
-        newer_range, older_range = (since_utc, now_utc), None
+        newer_range, older_range = (since_utc, until_utc), None
     else:
         low, high = covered
-        # Always continue from the old high-water mark, even when --days now starts later:
-        # coverage is one contiguous range, so a gap must never be marked as swept.
-        newer_range = (high - RESWEEP_OVERLAP_SECONDS, now_utc)
+        newer_range = (high - RESWEEP_OVERLAP_SECONDS, until_utc) if until_utc > high else None
         older_range = (since_utc, low + RESWEEP_OVERLAP_SECONDS) if since_utc < low else None
 
     new_low = since_utc if covered is None else covered[0]
     new_high = covered[1] if covered is not None else None
-    progress = _Progress(now_utc)
+    progress = _Progress(until_utc)
     try:
-        _sweep_range(
-            archive_client, store, subreddit, *newer_range, page_size, max_pages, result, progress
-        )
-        new_high = now_utc
+        if newer_range is not None:
+            _sweep_range(
+                archive_client, store, subreddit, *newer_range, page_size, max_pages, result,
+                progress,
+            )
+            new_high = until_utc
         if older_range is not None:
             _sweep_range(
                 archive_client, store, subreddit, *older_range, page_size, max_pages, result,
@@ -168,13 +173,13 @@ def sweep_subreddit(
     except Exception as exc:  # noqa: BLE001 - one subreddit failing shouldn't stop the sweep
         result.error = str(exc)
         logger.warning("Sweep of r/%s incomplete: %s", subreddit, exc)
-        if covered is None and progress.swept_down_to < now_utc:
-            # Paging is newest-first and contiguous, so [swept_down_to, now] is complete.
-            new_low, new_high = progress.swept_down_to, now_utc
+        if covered is None and progress.swept_down_to < until_utc:
+            # Paging is newest-first and contiguous, so [swept_down_to, until] is complete.
+            new_low, new_high = progress.swept_down_to, until_utc
 
     if new_high is not None:
         store.set_coverage(subreddit, new_low, new_high)
-    result.posts_in_window = store.count_in_window(subreddit, since_utc)
+    result.posts_in_window = store.count_in_window(subreddit, since_utc, until_utc)
     return result
 
 

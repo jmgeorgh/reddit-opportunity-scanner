@@ -17,6 +17,15 @@ MAX_QUOTES = 3
 MAX_LEADS = 30
 
 
+def _window_line(stats: RunStats) -> str:
+    if stats.until_utc:
+        return (
+            f"- Window: {_date(stats.since_utc)} to {_date(stats.until_utc)} "
+            f"({stats.window_days} days)"
+        )
+    return f"- Window: last {stats.window_days} days (since {_date(stats.since_utc)})"
+
+
 def _date(timestamp: int) -> str:
     return dt.datetime.fromtimestamp(timestamp, dt.UTC).strftime("%Y-%m-%d") if timestamp else "?"
 
@@ -60,7 +69,7 @@ def _coverage(stats: RunStats, thresholds: EvidenceThresholds) -> list[str]:
     lines = [
         "## Coverage",
         "",
-        f"- Window: last {stats.window_days} days (since {_date(stats.since_utc)})",
+        _window_line(stats),
         f"- Posts scanned: {stats.posts_in_window:,} posts across {len(stats.subreddits)} subreddits "
         f"({sum(c.new_posts for c in stats.subreddits.values()):,} new this run)",
         f"- Problem posts after triage: {stats.problem_posts:,} · pain points kept: {stats.pain_points:,}"

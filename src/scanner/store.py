@@ -125,20 +125,27 @@ class Store:
                 (subreddit.lower(), low_utc, high_utc),
             )
 
-    def count_in_window(self, subreddit: str, since_utc: int) -> int:
+    def count_in_window(self, subreddit: str, since_utc: int, until_utc: int | None = None) -> int:
         row = self._db.execute(
-            "SELECT COUNT(*) AS n FROM posts WHERE subreddit = ? AND created_utc >= ?",
-            (subreddit.lower(), since_utc),
+            "SELECT COUNT(*) AS n FROM posts WHERE subreddit = ? AND created_utc >= ? "
+            "AND created_utc <= ?",
+            (subreddit.lower(), since_utc, _end(until_utc)),
         ).fetchone()
         return row["n"]
 
-    def posts_in_window(self, subreddits: list[str], since_utc: int) -> list[RedditPost]:
-        return self._select_posts("", subreddits, since_utc)
+    def posts_in_window(
+        self, subreddits: list[str], since_utc: int, until_utc: int | None = None
+    ) -> list[RedditPost]:
+        return self._select_posts("", subreddits, since_utc, until_utc=until_utc)
 
     # --- triage -------------------------------------------------------------------
 
     def untriaged(
-        self, subreddits: list[str], since_utc: int, version: str | None = None
+        self,
+        subreddits: list[str],
+        since_utc: int,
+        version: str | None = None,
+        until_utc: int | None = None,
     ) -> list[RedditPost]:
         """Posts without a verdict. With a version, also posts flagged under an older prompt:
         a stricter prompt only needs to re-check earlier positives, never earlier negatives."""
@@ -149,17 +156,21 @@ class Store:
                 "AND id NOT IN (SELECT post_id FROM triage WHERE is_problem = 0 OR version = ?)"
             )
             params = [version]
-        return self._select_posts(condition, subreddits, since_utc, params)
+        return self._select_posts(condition, subreddits, since_utc, params, until_utc)
 
     def problem_posts(
-        self, subreddits: list[str], since_utc: int, version: str | None = None
+        self,
+        subreddits: list[str],
+        since_utc: int,
+        version: str | None = None,
+        until_utc: int | None = None,
     ) -> list[RedditPost]:
         if version is None:
             condition, params = "AND id IN (SELECT post_id FROM triage WHERE is_problem = 1)", []
         else:
             condition = "AND id IN (SELECT post_id FROM triage WHERE is_problem = 1 AND version = ?)"
             params = [version]
-        return self._select_posts(condition, subreddits, since_utc, params)
+        return self._select_posts(condition, subreddits, since_utc, params, until_utc)
 
     def save_triage(self, verdicts: dict[str, bool], model: str, version: str = "") -> None:
         now = int(time.time())
@@ -227,18 +238,29 @@ class Store:
     # --- helpers ------------------------------------------------------------------
 
     def _select_posts(
-        self, condition: str, subreddits: list[str], since_utc: int, params: list | None = None
+        self,
+        condition: str,
+        subreddits: list[str],
+        since_utc: int,
+        params: list | None = None,
+        until_utc: int | None = None,
     ) -> list[RedditPost]:
         subs = [s.lower() for s in subreddits]
         placeholders = ",".join("?" * len(subs))
         rows = self._db.execute(
             f"""SELECT p.*, c.comments_json FROM posts p
                 LEFT JOIN comments c ON c.post_id = p.id
-                WHERE p.subreddit IN ({placeholders}) AND p.created_utc >= ? {condition}
+                WHERE p.subreddit IN ({placeholders}) AND p.created_utc >= ?
+                  AND p.created_utc <= ? {condition}
                 ORDER BY p.created_utc DESC""",
-            [*subs, since_utc, *(params or [])],
+            [*subs, since_utc, _end(until_utc), *(params or [])],
         )
         return [_row_to_post(row) for row in rows]
+
+
+def _end(until_utc: int | None) -> int:
+    """Open-ended windows run to the end of time."""
+    return until_utc if until_utc is not None else 2**62
 
 
 def _clean_body(body: str | None) -> str:
